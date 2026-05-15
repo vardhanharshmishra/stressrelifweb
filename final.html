@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pressure ➔ Calm Bot</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #0a0a0a;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      transition: background 1.5s;
+    }
+
+    #chat-container {
+      width: 92%;
+      max-width: 600px;
+      height: 82vh;
+      background: #1c1c1c;
+      border-radius: 20px;
+      box-shadow: 0 0 30px rgba(0,0,0,0.8);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+      transition: background 1s, box-shadow 1s;
+    }
+
+    /* AGITATION STATE – high pressure colors (reds, oranges, sharp flashes) */
+    #chat-container.agitated {
+      animation: agitateBg 0.6s infinite alternate;
+      box-shadow: 0 0 60px #ff2200;
+    }
+
+    @keyframes agitateBg {
+      0%   { background: #cc0000; }
+      50%  { background: #ff4400; }
+      100% { background: #aa0000; }
+    }
+
+    /* CALM STATE – smooth gradient animation (cool, low arousal) */
+    #chat-container.calm {
+      background: linear-gradient(135deg, #1a2a6c, #2d5a6e, #4b6e8c);
+      background-size: 400% 400%;
+      animation: calmGradient 12s ease infinite;
+      box-shadow: 0 0 40px #2c5364;
+    }
+
+    @keyframes calmGradient {
+      0%   { background-position: 0% 50%; }
+      50%  { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
+
+    #chat-messages {
+      flex: 1;
+      padding: 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: transparent;
+      backdrop-filter: blur(1px);
+    }
+
+    .message {
+      max-width: 82%;
+      padding: 12px 16px;
+      border-radius: 18px;
+      word-wrap: break-word;
+      line-height: 1.45;
+      transition: all 0.4s;
+      font-size: 15px;
+    }
+
+    .user-message {
+      align-self: flex-end;
+      background: #2f5fff;
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
+
+    .bot-message {
+      align-self: flex-start;
+      background: #3a3a3a;
+      color: #eee;
+      border-bottom-left-radius: 4px;
+      position: relative;
+      transition: background 0.6s, color 0.6s, box-shadow 0.6s;
+    }
+
+    /* Agitated bot message bubble – intense red glare */
+    .bot-message.agitated-msg {
+      background: #ff1a1a;
+      color: #fff;
+      box-shadow: 0 0 28px #ff0000;
+      animation: msgPulse 0.5s infinite alternate;
+    }
+
+    @keyframes msgPulse {
+      from { box-shadow: 0 0 15px #ff4d4d; }
+      to   { box-shadow: 0 0 40px #ffaa00; }
+    }
+
+    /* Calm bot message bubble – soft, cool gradient */
+    .bot-message.calm-msg {
+      background: linear-gradient(120deg, #2c3e50, #3498db);
+      color: #f0f8ff;
+      box-shadow: 0 4px 18px #1e3b4f;
+      animation: none;
+    }
+
+    #input-area {
+      display: flex;
+      padding: 14px;
+      background: #2a2a2a;
+      border-top: 1px solid #444;
+    }
+
+    #user-input {
+      flex: 1;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 25px;
+      font-size: 15px;
+      background: #3d3d3d;
+      color: white;
+      outline: none;
+    }
+
+    #user-input::placeholder { color: #aaa; }
+
+    #send-button {
+      margin-left: 10px;
+      padding: 12px 24px;
+      background: #e63946;
+      color: white;
+      border: none;
+      border-radius: 25px;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+
+    #send-button:hover { background: #f25c67; }
+
+    .typing-indicator {
+      align-self: flex-start;
+      font-style: italic;
+      color: #aaa;
+      padding: 8px 16px;
+    }
+
+    /* Counter display (debug) */
+    #reply-counter {
+      position: absolute;
+      top: 10px;
+      right: 15px;
+      background: rgba(0,0,0,0.7);
+      color: #ccc;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      z-index: 2;
+    }
+  </style>
+</head>
+<body>
+  <div id="chat-container">
+    <div id="reply-counter">Replies: 0</div>
+    <div id="chat-messages">
+      <div class="message bot-message">
+        System: I will intensify for 9 replies, then gradually calm your mind. Ready? 🌋
+      </div>
+    </div>
+    <div id="input-area">
+      <input type="text" id="user-input" placeholder="Say something..." autofocus>
+      <button id="send-button">Send</button>
+    </div>
+  </div>
+
+  <script>
+    (function() {
+      const chatMessages = document.getElementById('chat-messages');
+      const userInput = document.getElementById('user-input');
+      const sendButton = document.getElementById('send-button');
+      const chatContainer = document.getElementById('chat-container');
+      const replyCounter = document.getElementById('reply-counter');
+
+      // Count bot replies to switch modes
+      let botReplyCount = 0;
+      const AGITATION_LIMIT = 9;   // first 9 replies are high pressure
+
+      // Check speech synthesis
+      if (!('speechSynthesis' in window)) {
+        alert('Your browser does not support speech synthesis. Please use Chrome, Edge, or Firefox.');
+      }
+
+      function addMessage(text, sender) {
+        const div = document.createElement('div');
+        div.classList.add('message');
+        div.classList.add(sender === 'user' ? 'user-message' : 'bot-message');
+        div.textContent = text;
+        chatMessages.appendChild(div);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+        return div;
+      }
+
+      // Dummy bot logic – replace with real AI call
+      function getBotReply(userText) {
+        // Agitated replies (short, sharp) vs calming replies (soft, reassuring)
+        if (botReplyCount < AGITATION_LIMIT) {
+          const agitated = [
+            "FOCUS! Your time is limited.",
+            "Pressure rises. Can you feel it?",
+            "Think faster. No hesitation.",
+            "Adrenaline spike. Now!",
+            "Eyes open. Breathe short.",
+            "Every second counts.",
+            "Don't relax. Stay wired.",
+            "Intensity level high.",
+            "Heart rate climbing."
+          ];
+          // Return the reply that matches the current botReplyCount (0-indexed)
+          return agitated[botReplyCount] || agitated[agitated.length-1];
+        } else {
+          const calm = [
+            "Exhale slowly... let the tension dissolve.",
+            "The wave has passed. You are safe now.",
+            "Notice the stillness inside you.",
+            "Soft blue light fills the room.",
+            "Your heartbeat slows to a gentle rhythm.",
+            "Each word is like a cool breeze.",
+            "You are grounded and present.",
+            "Peace flows through every part of you.",
+            "Rest here for as long as you need.",
+            "All is well. You are completely calm.",
+            "The mind is a quiet pond."
+          ];
+          // Cyclic calming replies after the 9th
+          const index = (botReplyCount - AGITATION_LIMIT) % calm.length;
+          return calm[index];
+        }
+      }
+
+      function updateAtmosphere() {
+        // Remove old state classes
+        chatContainer.classList.remove('agitated', 'calm');
+
+        if (botReplyCount < AGITATION_LIMIT) {
+          // Agitation mode
+          chatContainer.classList.add('agitated');
+        } else {
+          // Calm mode
+          chatContainer.classList.add('calm');
+        }
+
+        // Update all existing bot messages to match current atmosphere
+        const allBotMessages = document.querySelectorAll('.bot-message');
+        allBotMessages.forEach(msg => {
+          msg.classList.remove('agitated-msg', 'calm-msg');
+          if (botReplyCount < AGITATION_LIMIT) {
+            msg.classList.add('agitated-msg');
+          } else {
+            msg.classList.add('calm-msg');
+          }
+        });
+
+        replyCounter.textContent = `Replies: ${botReplyCount} (${botReplyCount < AGITATION_LIMIT ? 'Agitated' : 'Calm'})`;
+      }
+
+      function speakWithState(text, botMsgElement) {
+        window.speechSynthesis.cancel();
+
+        const utterance = new SpeechSynthesisUtterance(text);
+        // Determine voice parameters based on atmosphere
+        if (botReplyCount < AGITATION_LIMIT) {
+          // High pressure: high pitch, fast rate
+          utterance.pitch = 2.0;
+          utterance.rate = 1.3;
+          utterance.volume = 1;
+        } else {
+          // Calming: low pitch, slow rate
+          utterance.pitch = 0.55;
+          utterance.rate = 0.75;
+          utterance.volume = 0.9;
+        }
+
+        // Choose a voice that fits the state (optional)
+        const voices = speechSynthesis.getVoices();
+        if (botReplyCount < AGITATION_LIMIT) {
+          const sharpVoice = voices.find(v => v.name.includes('Female') || v.name.includes('Google UK English Female') || v.name.includes('Samantha'));
+          if (sharpVoice) utterance.voice = sharpVoice;
+        } else {
+          const deepVoice = voices.find(v => v.name.includes('Male') || v.name.includes('Google UK English Male') || v.name.includes('Daniel'));
+          if (deepVoice) utterance.voice = deepVoice;
+        }
+
+        utterance.onend = () => {
+          // After speech, atmosphere already applied; no extra class removal needed
+        };
+
+        utterance.onerror = () => {};
+
+        window.speechSynthesis.speak(utterance);
+      }
+
+      async function handleSend() {
+        const text = userInput.value.trim();
+        if (!text) return;
+
+        // User message
+        addMessage(text, 'user');
+        userInput.value = '';
+
+        // Typing indicator
+        const typingDiv = document.createElement('div');
+        typingDiv.classList.add('typing-indicator');
+        typingDiv.textContent = 'Bot is thinking...';
+        chatMessages.appendChild(typingDiv);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+
+        // Simulate processing delay
+        await new Promise(r => setTimeout(r, 700 + Math.random() * 1000));
+        typingDiv.remove();
+
+        // Increment bot reply counter (before generating reply so logic uses correct count)
+        botReplyCount++;
+        const botReply = getBotReply(text);
+        const botMsg = addMessage(botReply, 'bot');
+
+        // Update full atmosphere (container + all messages)
+        updateAtmosphere();
+
+        // Speak with appropriate pitch/rate
+        speakWithState(botReply, botMsg);
+      }
+
+      sendButton.addEventListener('click', handleSend);
+      userInput.addEventListener('keypress', e => {
+        if (e.key === 'Enter') handleSend();
+      });
+
+      // Ensure voices are loaded
+      if (speechSynthesis.onvoiceschanged !== undefined) {
+        speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+      }
+
+      // Initialize atmosphere for the initial bot message (count = 0)
+      updateAtmosphere();
+    })();
+  </script>
+</body>
+</html>
